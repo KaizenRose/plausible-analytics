@@ -276,7 +276,7 @@ defmodule Plausible.Ingestion.Event do
   end
 
   defp put_basic_info(%__MODULE__{} = event, _context) do
-    update_event_attrs(event, %{
+    attrs = %{
       domain: event.domain,
       site_id: event.site.id,
       timestamp: event.request.timestamp,
@@ -286,7 +286,13 @@ defmodule Plausible.Ingestion.Event do
       scroll_depth: event.request.scroll_depth,
       engagement_time: event.request.engagement_time,
       interactive?: event.request.interactive?
-    })
+    }
+
+    on_ee do
+      attrs = Map.put(attrs, :replay_session_id, event.request.replay_session_id)
+    end
+
+    update_event_attrs(event, attrs)
   end
 
   defp put_source_info(%__MODULE__{} = event, _context) do
@@ -380,8 +386,18 @@ defmodule Plausible.Ingestion.Event do
     end
   end
 
-  defp put_salts(%__MODULE__{} = event, _context) do
-    %{event | salts: Plausible.Session.Salts.fetch()}
+  on_ee do
+    defp put_salts(%__MODULE__{} = event, _context) do
+      if replay_session_id = event.clickhouse_event_attrs.replay_session_id do
+        %{event | salts: Plausible.Session.ReplaySalts.fetch(replay_session_id)}
+      else
+        %{event | salts: Plausible.Session.Salts.fetch()}
+      end
+    end
+  else
+    defp put_salts(%__MODULE__{} = event, _context) do
+      %{event | salts: Plausible.Session.Salts.fetch()}
+    end
   end
 
   defp put_user_id(%__MODULE__{} = event, _context) do
